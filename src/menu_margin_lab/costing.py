@@ -43,3 +43,21 @@ def recipe_lines(ingredients: pd.DataFrame, recipes: pd.DataFrame) -> pd.DataFra
 def plate_costs(ingredients: pd.DataFrame, recipes: pd.DataFrame) -> pd.Series:
     """Recipe-based plate cost per item_id (sum of quantity x usable unit cost)."""
     return recipe_lines(ingredients, recipes).groupby("item_id")["line_cost"].sum()
+
+
+def cost_breakdown(ingredients: pd.DataFrame, recipes: pd.DataFrame,
+                   menu: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (items, lines): plate cost per item and the ingredient-level breakdown.
+
+    With a menu, items also carry name, price, food_cost_pct and cm.
+    """
+    names = ingredients[["ingredient_id", "name", "base_unit"]].rename(columns={"name": "ingredient"})
+    lines = recipe_lines(ingredients, recipes).merge(names, on="ingredient_id", how="left")
+    lines = lines[["item_id", "ingredient_id", "ingredient", "base_unit", "quantity", "unit_cost", "line_cost"]]
+    lines = lines.sort_values("item_id", kind="stable").reset_index(drop=True)
+    items = lines.groupby("item_id")["line_cost"].sum().rename("plate_cost").reset_index()
+    if menu is not None:
+        items = items.merge(menu[["item_id", "name", "price"]], on="item_id", how="left")
+        items["food_cost_pct"] = items["plate_cost"] / items["price"]
+        items["cm"] = items["price"] - items["plate_cost"]
+    return items, lines

@@ -1,6 +1,7 @@
 """Result container returned by analyze()."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -15,14 +16,17 @@ from menu_margin_lab.validation import DataError, check_config
 
 CLASS_ORDER = ["STAR", "PLOWHORSE", "PUZZLE", "DOG", "NO DATA"]
 SUGGESTION_COLS = ["suggested_price", "suggested_food_cost_pct", "reaches_target", "static_profit_uplift"]
+ITEM_CSV_COLUMNS = [
+    "item_id", "name", "category", "price", "net_price", "plate_cost", "cost_source", "cm", "food_cost_pct",
+    "units", "revenue", "cost", "gross_profit", "mix", "threshold", "cm_avg", "class", *SUGGESTION_COLS]
 
 
 def _div(a: float, b: float) -> float | None:
     return None if b == 0 else float(a / b)
 
 
-def _clean(value: Any) -> Any:
-    """Convert NaN and numpy scalars to plain Python values (None for NaN)."""
+def plain(value: Any) -> Any:
+    """Convert NaN, inf and numpy scalars to plain Python values (None for NaN or inf)."""
     if isinstance(value, (np.floating, float)):
         return None if np.isnan(value) or np.isinf(value) else float(value)
     if isinstance(value, np.integer):
@@ -30,6 +34,11 @@ def _clean(value: Any) -> Any:
     if isinstance(value, (np.bool_, bool)):
         return bool(value)
     return None if value is pd.NA else value
+
+
+def frame_records(df: pd.DataFrame) -> list[dict[str, Any]]:
+    """DataFrame rows as JSON-safe dictionaries."""
+    return [{c: plain(v) for c, v in row.items()} for row in df.to_dict("records")]
 
 
 @dataclass(frozen=True)
@@ -144,9 +153,22 @@ class MenuResult:
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-ready dictionary with NaN replaced by None."""
-        items = [{c: _clean(v) for c, v in row.items()} for row in self.items.to_dict("records")]
         return {
             "as_of": self.config.as_of.isoformat() if self.config.as_of else None,
             "window_start_exclusive": self.window_start.isoformat(),
             "row_counts": self.row_counts, "warnings": self.warnings,
-            "kpis": self.kpis(), "items": items}
+            "kpis": self.kpis(), "items": frame_records(self.items)}
+
+    def to_json(self) -> str:
+        """Full report as indented JSON (no NaN or inf)."""
+        return json.dumps(self.to_dict(), indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+
+    def to_csv(self) -> str:
+        """Per-item table as CSV (blank cells where a value is undefined)."""
+        return self.items[ITEM_CSV_COLUMNS].to_csv(index=False, lineterminator="\n")
+
+    def to_markdown(self) -> str:
+        """Full report as Markdown."""
+        from menu_margin_lab.report.markdown import render_analysis
+
+        return render_analysis(self)
