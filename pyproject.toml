@@ -2,6 +2,7 @@
 name="menu-margin-lab"
 version="0.1.0"
 requires-python=">=3.11"
+dependencies=["pandas","numpy"]
 [build-system]
 requires=["hatchling"]
 build-backend="hatchling.build"

@@ -1,6 +1,10 @@
 """Plate costing."""
 from __future__ import annotations
 
+import pandas as pd
+
+from menu_margin_lab.validation import DataError, row_no
+
 
 def unit_cost_usable(pack_cost: float, pack_qty: float, yield_pct: float = 1.0) -> float:
     """Cost per usable base unit: pack_cost / (pack_qty * yield_pct)."""
@@ -20,3 +24,22 @@ def net_price(price: float, tax_rate: float = 0.0, includes_tax: bool = False) -
 def food_cost_pct(cost: float, net: float) -> float | None:
     """Plate cost as a share of net price; None if net is zero."""
     return None if net == 0 else cost / net
+
+
+def recipe_lines(ingredients: pd.DataFrame, recipes: pd.DataFrame) -> pd.DataFrame:
+    """Return recipe lines with unit_cost and line_cost; unknown ingredients raise DataError."""
+    unit = ingredients.set_index("ingredient_id")
+    unit_cost = unit["pack_cost"] / (unit["pack_qty"] * unit["yield_pct"])
+    unknown = ~recipes["ingredient_id"].isin(unit.index)
+    if unknown.any():
+        raise DataError([f"recipes row {row_no(int(i))}: unknown ingredient_id '{recipes.at[i, 'ingredient_id']}'"
+                         for i in recipes.index[unknown]])
+    lines = recipes.copy()
+    lines["unit_cost"] = lines["ingredient_id"].map(unit_cost).astype(float)
+    lines["line_cost"] = lines["quantity"] * lines["unit_cost"]
+    return lines
+
+
+def plate_costs(ingredients: pd.DataFrame, recipes: pd.DataFrame) -> pd.Series:
+    """Recipe-based plate cost per item_id (sum of quantity x usable unit cost)."""
+    return recipe_lines(ingredients, recipes).groupby("item_id")["line_cost"].sum()
